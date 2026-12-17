@@ -157,3 +157,8 @@ td.akcje-oferty button { padding: 3px 8px; font-size: .85em; }
 .korekty ul { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 6px; }
 .korekty li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .korekty li button { padding: 3px 10px; font-size: .85em; }
+
+.niepewna { color: var(--muted, #888); font-weight: normal; }
+.reczna { font-weight: normal; }
+.dlg-wysylka-domena { overflow-wrap: anywhere; }
+#lista-korekt span { overflow-wrap: anywhere; }

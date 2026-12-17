@@ -84,7 +84,7 @@ class GitHubDemo {
         },
         aktualne: {
           'MAKCU ESP32-S3': [
-            { url: 'https://esp32s.com/product/makcu', sklep: 'ESP32s.com', kraj: 'Chiny', stan: 'nowy', dostawa: 'wysyłka 1–2 dni', cena: 49.28, cena_produktu: 49.28, wysylka: null, waluta: 'USD', cena_oryginalna: 13.5, podejrzana: false, uwagi: 'Możliwe cło i VAT przy imporcie.' },
+            { url: 'https://esp32s.com/product/makcu', sklep: 'ESP32s.com', kraj: 'Chiny', stan: 'nowy', dostawa: 'wysyłka 1–2 dni', cena: 49.28, cena_produktu: 49.28, wysylka: null, waluta: 'USD', cena_oryginalna: 13.5, podejrzana: false, cena_potwierdzona: false, uwagi: 'Możliwe cło i VAT przy imporcie.' },
             { url: 'https://kamami.pl/esp32/1206372-makcu', sklep: 'Kamami.pl', kraj: 'Polska', stan: 'nowy', dostawa: 'wysyłka 24h', cena: 122.59, cena_produktu: 113.69, wysylka: 8.9, waluta: 'PLN', podejrzana: false, uwagi: 'Automat GLS 8,90 zł.' },
           ],
         },
@@ -140,6 +140,7 @@ const domena = (url) => {
 
 function korekty() {
   konfig.korekty ??= {};
+  konfig.korekty.ceny ??= {};
   konfig.korekty.wysylki ??= {};
   konfig.korekty.ukryte ??= [];
   return konfig.korekty;
@@ -155,8 +156,11 @@ function skoryguj(o) {
   const w = korekty().wysylki[domena(o.url)];
   const reczna = w && w.pln != null;
   const wysylka = reczna ? w.pln : (o.wysylka_agenta !== undefined ? o.wysylka_agenta : o.wysylka);
-  const produkt = o.cena_produktu ?? o.cena;
-  return { ...o, wysylka, wysylka_reczna: reczna, cena: Math.round((produkt + (wysylka ?? 0)) * 100) / 100 };
+  const c = korekty().ceny[o.url];
+  const cenaReczna = c != null && c.pln != null;
+  const produkt = cenaReczna ? c.pln : (o.cena_produktu_agenta ?? o.cena_produktu ?? o.cena);
+  return { ...o, wysylka, wysylka_reczna: reczna, cena_reczna: cenaReczna, cena_produktu: produkt,
+    cena: Math.round((produkt + (wysylka ?? 0)) * 100) / 100 };
 }
 
 async function kursNbp(waluta) {
@@ -308,6 +312,11 @@ function renderujKorekty() {
     ul.append(el('li', {}, el('span', { textContent: opis }),
       el('button', { type: 'button', className: 'ghost', textContent: 'Edytuj', onclick: () => ustawWysylke(d) })));
   }
+  for (const [u, c] of Object.entries(k.ceny)) {
+    const opis = `✏️ cena ${c.kwota} ${c.waluta ?? 'PLN'}${c.pln != null && c.waluta !== 'PLN' ? ` ≈ ${zl(c.pln)}` : ''}: ${u}`;
+    ul.append(el('li', {}, el('span', { textContent: opis }),
+      el('button', { type: 'button', className: 'ghost', textContent: 'Edytuj', onclick: () => ustawKwote('cena', u) })));
+  }
   for (const u of k.ukryte) {
     ul.append(el('li', {}, el('span', { textContent: `🙈 ukryte: ${u}` }),
       el('button', { type: 'button', className: 'ghost', textContent: 'Przywróć', onclick: (e) => akcja(e.currentTarget, 'Przywracam', async () => {
@@ -323,34 +332,52 @@ function renderujKorekty() {
   $('#panel-korekt').hidden = !ul.children.length;
 }
 
-async function ustawWysylke(d) {
+// typ "wysylka": klucz = domena sklepu; typ "cena": klucz = adres oferty
+const RODZAJE = {
+  wysylka: { pole: 'wysylki', tytul: 'Koszt wysyłki do Polski', etykieta: 'Sklep',
+    hint: 'Będzie doliczany do wszystkich ofert tego sklepu, także przy powiadomieniach.' },
+  cena: { pole: 'ceny', tytul: 'Prawdziwa cena produktu', etykieta: 'Oferta',
+    hint: 'Cena samego produktu (bez wysyłki), którą widzisz na stronie. Zastąpi cenę podaną przez agenta.' },
+};
+
+async function ustawKwote(typ, klucz, domyslnaWaluta = 'PLN') {
+  const r = RODZAJE[typ];
   const dlg = $('#dlg-wysylka');
   const f = $('form', dlg);
-  const obecna = korekty().wysylki[d];
-  $('.dlg-wysylka-domena', dlg).textContent = d;
+  const obecna = korekty()[r.pole][klucz];
+  $('#dlg-wysylka-tytul').textContent = r.tytul;
+  $('.dlg-wysylka-etykieta', dlg).textContent = r.etykieta;
+  $('.dlg-wysylka-domena', dlg).textContent = klucz;
+  $('.hint', dlg).textContent = r.hint;
   f.kwota.value = obecna?.kwota ?? '';
-  f.waluta.value = obecna?.waluta ?? 'PLN';
+  f.waluta.value = obecna?.waluta ?? domyslnaWaluta;
   $('.dlg-wysylka-usun', dlg).hidden = !obecna;
   const wybor = await zapytaj(dlg);
   if (wybor === 'usun') {
     return akcja(null, 'Usuwam korektę', async () => {
-      await zmienKonfig(`usuń wysyłkę ${d}`, (k) => { if (!k.korekty?.wysylki?.[d]) return false; delete k.korekty.wysylki[d]; });
-      return `Usunięto korektę wysyłki dla ${d}.`;
+      await zmienKonfig(`usuń korektę ${typ} ${klucz}`, (k) => {
+        if (!k.korekty?.[r.pole]?.[klucz]) return false;
+        delete k.korekty[r.pole][klucz];
+      });
+      return `Usunięto korektę dla ${klucz}.`;
     });
   }
   if (wybor !== 'zapisz') return;
   const kwota = Number(f.kwota.value);
   const waluta = f.waluta.value;
-  akcja(null, 'Zapisuję koszt wysyłki', async () => {
+  akcja(null, 'Zapisuję', async () => {
     let pln = null;
     try { pln = Math.round(kwota * await kursNbp(waluta) * 100) / 100; } catch { /* łowca przeliczy przy następnym uruchomieniu */ }
-    await zmienKonfig(`wysyłka ${d}`, (k) => {
-      k.korekty ??= {}; k.korekty.wysylki ??= {}; k.korekty.ukryte ??= [];
-      k.korekty.wysylki[d] = { kwota, waluta, pln, data: new Date().toISOString().slice(0, 10) };
+    await zmienKonfig(`${typ} ${klucz}`, (k) => {
+      k.korekty ??= {};
+      k.korekty[r.pole] ??= {};
+      k.korekty[r.pole][klucz] = { kwota, waluta, pln, data: new Date().toISOString().slice(0, 10) };
     });
-    return `Wysyłka z ${d}: ${kwota} ${waluta}${pln != null && waluta !== 'PLN' ? ` ≈ ${zl(pln)}` : ''}. Doliczam ją do cen tego sklepu.`;
+    const ile = `${kwota} ${waluta}${pln != null && waluta !== 'PLN' ? ` ≈ ${zl(pln)}` : ''}`;
+    return typ === 'wysylka' ? `Wysyłka z ${klucz}: ${ile}. Doliczam ją do cen tego sklepu.` : `Cena oferty ustawiona na ${ile}.`;
   });
 }
+const ustawWysylke = (d) => ustawKwote('wysylka', d);
 
 async function ukryj(o) {
   const d = domena(o.url);
@@ -387,7 +414,7 @@ function kartaProduktu(p) {
   const najlepsza = oferty.find((o) => !o.podejrzana) ?? oferty[0];
   const link = $('.cena-link', karta);
   if (najlepsza) {
-    $('.cena', karta).textContent = zl(najlepsza.cena);
+    $('.cena', karta).textContent = (najlepsza.cena_potwierdzona === false && !najlepsza.cena_reczna ? '≈ ' : '') + zl(najlepsza.cena);
     const url = bezpiecznyUrl(najlepsza.url);
     if (url) link.href = url;
     $('.cena-opis', karta).textContent =
@@ -417,8 +444,10 @@ function kartaProduktu(p) {
     const url = bezpiecznyUrl(o.url);
     const sklep = url ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', textContent: o.sklep ?? url }) : (o.sklep ?? '');
     const oryg = o.waluta && o.waluta !== 'PLN' && o.cena_oryginalna ? ` (${o.cena_oryginalna} ${o.waluta})` : '';
+    const pewnosc = o.cena_reczna ? el('small', { className: 'reczna', textContent: ' Twoja cena' })
+      : o.cena_potwierdzona === false ? el('small', { className: 'niepewna', textContent: ' niepotwierdzona', title: 'Agent nie odczytał ceny ze strony oferty (np. AliExpress blokuje automaty) – cena z wyników wyszukiwania. Sprawdź i popraw „✏️ Cena”.' }) : null;
     tbody.append(el('tr', {},
-      el('td', { className: 'cena-kom', textContent: zl(o.cena) + oryg }),
+      el('td', { className: 'cena-kom' }, (o.cena_potwierdzona === false && !o.cena_reczna ? '≈ ' : '') + zl(o.cena) + oryg, pewnosc),
       el('td', { textContent: opisWysylki(o) }),
       el('td', {}, sklep, o.kraj ? ` · ${o.kraj}` : ''),
       el('td', { textContent: [o.stan, o.dostawa].filter(Boolean).join(' · ') }),
@@ -426,6 +455,8 @@ function kartaProduktu(p) {
         o.podejrzana ? el('span', { className: 'podejrzana', textContent: `⚠️ ${o.powod_podejrzenia || 'podejrzana oferta'} ` }) : null,
         o.uwagi ?? ''),
       el('td', { className: 'akcje-oferty' },
+        el('button', { type: 'button', className: 'ghost', textContent: '✏️ Cena', title: 'Wpisz prawdziwą cenę tej oferty', onclick: () => ustawKwote('cena', o.url) }),
+        ' ',
         el('button', { type: 'button', className: 'ghost', textContent: '🚚 Wysyłka', title: `Ustaw znany koszt wysyłki z ${domena(o.url)}`, onclick: () => ustawWysylke(domena(o.url)) }),
         ' ',
         el('button', { type: 'button', className: 'ghost', textContent: '🙈 Ukryj', title: 'Ukryj tę ofertę albo cały sklep', onclick: () => ukryj(o) })),
