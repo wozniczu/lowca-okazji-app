@@ -431,6 +431,11 @@ function kartaProduktu(p) {
     status.textContent = sz.ok
       ? `Ostatnie szukanie: ${kiedy(sz.data)} · znaleziono ${sz.ofert} ofert`
       : `⚠️ Ostatnie szukanie nieudane (${kiedy(sz.data)}): ${sz.blad ?? ''}`;
+    if (sz.modele) {
+      status.textContent += ' · ' + Object.entries(sz.modele)
+        .map(([m, r]) => `${r.ok ? '✅' : '❌'} ${m}${r.ok ? ` (${r.ofert})` : ''}`).join(', ');
+      status.title = Object.entries(sz.modele).filter(([, r]) => !r.ok).map(([m, r]) => `${m}: ${r.blad}`).join('\n');
+    }
     status.classList.toggle('err', !sz.ok);
   } else {
     status.textContent = 'Czeka na pierwsze szukanie.';
@@ -453,7 +458,8 @@ function kartaProduktu(p) {
       el('td', { textContent: [o.stan, o.dostawa].filter(Boolean).join(' · ') }),
       el('td', { className: 'uwagi' },
         o.podejrzana ? el('span', { className: 'podejrzana', textContent: `⚠️ ${o.powod_podejrzenia || 'podejrzana oferta'} ` }) : null,
-        o.uwagi ?? ''),
+        o.uwagi ?? '',
+        o.modele?.length ? el('small', { className: 'niepewna', textContent: ` · 🤖 ${o.modele.join(', ')}`, title: 'Modele, które znalazły tę ofertę' }) : null),
       el('td', { className: 'akcje-oferty' },
         el('button', { type: 'button', className: 'ghost', textContent: '✏️ Cena', title: 'Wpisz prawdziwą cenę tej oferty', onclick: () => ustawKwote('cena', o.url) }),
         ' ',
