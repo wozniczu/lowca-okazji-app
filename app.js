@@ -50,9 +50,9 @@ class GitHub {
     });
   }
 
-  uruchomSzukanie() {
+  uruchomSzukanie(produkt = '') {
     return this.req('POST', `/actions/workflows/${WORKFLOW}/dispatches`, {
-      ref: 'main', inputs: { szukaj_teraz: 'true' },
+      ref: 'main', inputs: produkt ? { produkt } : { szukaj_teraz: 'true' },
     });
   }
 
@@ -432,6 +432,15 @@ function kartaProduktu(p) {
     ));
   }
 
+  const btnSzukaj = $('.akcja-szukaj', karta);
+  const wKolejce = (konfig.ustawienia?.do_szukania ?? []).includes(p.nazwa) || (stan.do_szukania ?? []).includes(p.nazwa);
+  if (wKolejce) meta.append(znacznik('⏳ w kolejce do szukania'));
+  btnSzukaj.addEventListener('click', () => akcja(btnSzukaj, `Uruchamiam szukanie „${p.nazwa}”`, async () => {
+    await gh.uruchomSzukanie(p.nazwa);
+    setTimeout(() => wczytaj(), 5000);
+    return `Szukam „${p.nazwa}” na GitHubie – wyniki za kilka minut.`;
+  }));
+
   const btnPauza = $('.akcja-pauza', karta);
   btnPauza.textContent = aktywny ? '⏸ Wstrzymaj' : '▶ Wznów';
   btnPauza.addEventListener('click', () => akcja(btnPauza, aktywny ? 'Wstrzymuję' : 'Wznawiam', async () => {
@@ -493,10 +502,10 @@ async function dodajProdukt() {
       k.produkty.push({
         nazwa, max_cena: cena, uzywane: f.uzywane.checked, tylko_polska: f.tylko_polska.checked, aktywny: true,
       });
-      k.ustawienia.wymus_szukanie = true;
+      k.ustawienia.do_szukania = [...new Set([...(k.ustawienia.do_szukania ?? []), nazwa])];
     });
     if (!dodano) throw new Error(`„${nazwa}” już jest na liście.`);
-    return `Dodano: ${nazwa}. Pierwsze szukanie przy najbliższym uruchomieniu (do godziny) – albo kliknij „Szukaj teraz”.`;
+    return `Dodano: ${nazwa}. Szukam go przy najbliższym uruchomieniu (do godziny) – albo kliknij „🔎 Szukaj” na jego karcie.`;
   });
 }
 
