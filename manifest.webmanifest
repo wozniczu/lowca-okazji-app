@@ -1,0 +1,14 @@
+{
+  "name": "Łowca okazji",
+  "short_name": "Łowca",
+  "description": "Panel łowcy okazji – produkty, ostatnie szukanie i najlepsze ceny.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#14161c",
+  "theme_color": "#14161c",
+  "lang": "pl",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

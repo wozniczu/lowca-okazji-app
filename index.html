@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#14161c">
+  <title>Łowca okazji</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <h1><img src="icon.svg" alt="" width="28" height="28"> Łowca okazji</h1>
+    <div class="top-actions">
+      <button type="button" id="btn-odswiez" class="ghost" title="Odśwież dane">⟳ Odśwież</button>
+      <button type="button" id="btn-ustawienia" class="ghost" title="Ustawienia">⚙ Ustawienia</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Ekran konfiguracji (brak tokenu) -->
+    <section id="ekran-konfiguracji" class="panel" hidden>
+      <h2>Połącz z repozytorium</h2>
+      <p>Aplikacja czyta i zapisuje te same pliki co bot na Discordzie (<code>produkty.json</code>, <code>stan/stan.json</code>) w Twoim prywatnym repozytorium. Potrzebny jest token GitHuba z dostępem <strong>tylko</strong> do tego repozytorium.</p>
+      <form id="form-konfiguracja" class="stack">
+        <label>Repozytorium
+          <input name="repo" required pattern="[\w.-]+/[\w.-]+" placeholder="użytkownik/lowca-okazji" autocomplete="off">
+        </label>
+        <label>Token GitHuba (fine-grained)
+          <input name="token" type="password" required autocomplete="off" placeholder="github_pat_…">
+        </label>
+        <p class="hint">Token zostaje tylko w tej przeglądarce (localStorage) i jest wysyłany wyłącznie do api.github.com.</p>
+        <button type="submit" class="primary">Połącz</button>
+        <p id="konfiguracja-blad" class="blad" role="alert"></p>
+      </form>
+    </section>
+
+    <!-- Pulpit -->
+    <section id="pulpit" hidden>
+      <div class="pasek-stanu panel">
+        <div>
+          <div class="etykieta">Ostatnie szukanie</div>
+          <div id="ostatnie-szukanie" class="wartosc">—</div>
+        </div>
+        <div>
+          <div class="etykieta">Następne (ok.)</div>
+          <div id="nastepne-szukanie" class="wartosc">—</div>
+        </div>
+        <div>
+          <div class="etykieta">Szukam co</div>
+          <div class="wartosc"><select id="co-ile" aria-label="Jak często szukać"></select></div>
+        </div>
+        <div>
+          <div class="etykieta">Ostatnie uruchomienie</div>
+          <div id="status-uruchomienia" class="wartosc">—</div>
+        </div>
+        <div class="akcje-paska">
+          <button type="button" id="btn-szukaj" class="secondary">🔎 Szukaj teraz</button>
+          <button type="button" id="btn-dodaj" class="primary">＋ Dodaj produkt</button>
+        </div>
+      </div>
+
+      <p id="komunikat" class="komunikat" role="status" aria-live="polite"></p>
+
+      <div id="lista-produktow" class="lista"></div>
+      <p id="pusto" class="pusto" hidden>Brak produktów. Dodaj pierwszy przyciskiem „Dodaj produkt” albo komendą <code>!dodaj</code> na Discordzie.</p>
+    </section>
+  </main>
+
+  <!-- Szablon karty produktu -->
+  <template id="tpl-produkt">
+    <article class="karta panel">
+      <div class="karta-gora">
+        <div>
+          <h2 class="nazwa"></h2>
+          <div class="meta"></div>
+        </div>
+        <div class="najlepsza">
+          <div class="etykieta">Najlepsza cena teraz</div>
+          <a class="cena-link" target="_blank" rel="noopener noreferrer"><span class="cena"></span></a>
+          <div class="cena-opis"></div>
+        </div>
+      </div>
+      <div class="status-szukania"></div>
+      <details class="oferty">
+        <summary>Oferty z ostatniego szukania</summary>
+        <div class="tabela-wrap">
+          <table>
+            <thead><tr><th scope="col">Cena</th><th scope="col">Wysyłka</th><th scope="col">Sklep</th><th scope="col">Stan / dostawa</th><th scope="col">Uwagi</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </details>
+      <div class="karta-akcje">
+        <button type="button" class="ghost akcja-prog">Zmień próg</button>
+        <button type="button" class="ghost akcja-pauza"></button>
+        <button type="button" class="ghost danger akcja-usun">Usuń</button>
+      </div>
+    </article>
+  </template>
+
+  <!-- Dialog: dodaj / edytuj produkt -->
+  <dialog id="dlg-produkt" closedby="any" aria-labelledby="dlg-produkt-tytul">
+    <form method="dialog" class="stack" id="form-produkt">
+      <h1 id="dlg-produkt-tytul">Dodaj produkt</h1>
+      <label>Nazwa produktu
+        <input name="nazwa" required autofocus autocomplete="off" placeholder="np. Sony WH-1000XM6">
+      </label>
+      <label>Próg ceny w zł (z wysyłką) — puste = szukaj najniższej ceny
+        <input name="cena" type="number" min="1" step="1" inputmode="numeric" placeholder="np. 1200">
+      </label>
+      <label class="check"><input type="checkbox" name="uzywane"> Także używane / outlet</label>
+      <label class="check"><input type="checkbox" name="tylko_polska"> Tylko sklepy w Polsce (domyślnie cały świat z wysyłką do PL)</label>
+      <div class="dialog-akcje">
+        <button value="anuluj" formnovalidate class="ghost">Anuluj</button>
+        <button value="zapisz" class="primary">Zapisz</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Dialog: zmiana progu -->
+  <dialog id="dlg-prog" closedby="any" aria-labelledby="dlg-prog-tytul">
+    <form method="dialog" class="stack">
+      <h1 id="dlg-prog-tytul">Zmień próg ceny</h1>
+      <p class="dlg-prog-nazwa"></p>
+      <label>Próg w zł (z wysyłką) — puste = szukaj najniższej ceny
+        <input name="cena" type="number" min="1" step="1" inputmode="numeric" autofocus>
+      </label>
+      <div class="dialog-akcje">
+        <button value="anuluj" formnovalidate class="ghost">Anuluj</button>
+        <button value="zapisz" class="primary">Zapisz</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Dialog: potwierdzenie usunięcia -->
+  <dialog id="dlg-usun" aria-labelledby="dlg-usun-tytul">
+    <form method="dialog" class="stack">
+      <h1 id="dlg-usun-tytul">Usunąć produkt?</h1>
+      <p class="dlg-usun-nazwa"></p>
+      <div class="dialog-akcje">
+        <button value="anuluj" class="ghost" autofocus>Zostaw</button>
+        <button value="usun" class="danger-solid">Usuń</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Dialog: ustawienia -->
+  <dialog id="dlg-ustawienia" closedby="any" aria-labelledby="dlg-ustawienia-tytul">
+    <form method="dialog" class="stack">
+      <h1 id="dlg-ustawienia-tytul">Ustawienia</h1>
+      <p>Repozytorium: <strong id="ust-repo"></strong></p>
+      <p class="hint">Wylogowanie usuwa token z tej przeglądarki. Bot i wyszukiwanie działają dalej.</p>
+      <div class="dialog-akcje">
+        <button value="wyloguj" class="danger">Wyloguj</button>
+        <button value="zamknij" class="primary" autofocus>Zamknij</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
