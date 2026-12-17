@@ -146,3 +146,14 @@ dialog::backdrop {
   overscroll-behavior: contain;
 }
 .dialog-akcje { display: flex; justify-content: flex-end; gap: 8px; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+td.akcje-oferty { white-space: nowrap; text-align: right; }
+td.akcje-oferty button { padding: 3px 8px; font-size: .85em; }
+.reczna { color: var(--accent); }
+.wiersz { display: grid; grid-template-columns: 1fr 120px; gap: 12px; }
+.korekty { margin-top: 16px; }
+.korekty h2 { font-size: 1.05rem; margin: 0 0 4px; }
+.korekty ul { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.korekty li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.korekty li button { padding: 3px 10px; font-size: .85em; }

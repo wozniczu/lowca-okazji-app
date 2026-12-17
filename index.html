@@ -66,6 +66,12 @@
       <p id="komunikat" class="komunikat" role="status" aria-live="polite"></p>
 
       <div id="lista-produktow" class="lista"></div>
+      <section id="panel-korekt" class="panel korekty" hidden aria-labelledby="korekty-tytul">
+        <h2 id="korekty-tytul">Twoje korekty</h2>
+        <p class="hint">Znane koszty wysyłki i ukryte sklepy/oferty. Działają też na Discordzie (<code>!korekty</code>).</p>
+        <ul id="lista-korekt"></ul>
+      </section>
+
       <p id="pusto" class="pusto" hidden>Brak produktów. Dodaj pierwszy przyciskiem „Dodaj produkt” albo komendą <code>!dodaj</code> na Discordzie.</p>
     </section>
   </main>
@@ -86,10 +92,10 @@
       </div>
       <div class="status-szukania"></div>
       <details class="oferty">
-        <summary>Oferty z ostatniego szukania</summary>
+        <summary>Oferty z ostatnich 7 dni</summary>
         <div class="tabela-wrap">
           <table>
-            <thead><tr><th scope="col">Cena</th><th scope="col">Wysyłka</th><th scope="col">Sklep</th><th scope="col">Stan / dostawa</th><th scope="col">Uwagi</th></tr></thead>
+            <thead><tr><th scope="col">Cena</th><th scope="col">Wysyłka</th><th scope="col">Sklep</th><th scope="col">Stan / dostawa</th><th scope="col">Uwagi</th><th scope="col"><span class="sr-only">Akcje</span></th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -132,6 +138,43 @@
       <div class="dialog-akcje">
         <button value="anuluj" formnovalidate class="ghost">Anuluj</button>
         <button value="zapisz" class="primary">Zapisz</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Dialog: znany koszt wysyłki sklepu -->
+  <dialog id="dlg-wysylka" closedby="any" aria-labelledby="dlg-wysylka-tytul">
+    <form method="dialog" class="stack">
+      <h1 id="dlg-wysylka-tytul">Koszt wysyłki do Polski</h1>
+      <p>Sklep: <strong class="dlg-wysylka-domena"></strong></p>
+      <p class="hint">Będzie doliczany do wszystkich ofert tego sklepu, także przy powiadomieniach.</p>
+      <div class="wiersz">
+        <label>Kwota
+          <input name="kwota" type="number" min="0" step="0.01" inputmode="decimal" required autofocus>
+        </label>
+        <label>Waluta
+          <select name="waluta">
+            <option>PLN</option><option>USD</option><option>EUR</option><option>GBP</option><option>CNY</option><option>CZK</option>
+          </select>
+        </label>
+      </div>
+      <div class="dialog-akcje">
+        <button value="usun" formnovalidate class="danger dlg-wysylka-usun">Usuń korektę</button>
+        <button value="anuluj" formnovalidate class="ghost">Anuluj</button>
+        <button value="zapisz" class="primary">Zapisz</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Dialog: ukrywanie -->
+  <dialog id="dlg-ukryj" closedby="any" aria-labelledby="dlg-ukryj-tytul">
+    <form method="dialog" class="stack">
+      <h1 id="dlg-ukryj-tytul">Co ukryć?</h1>
+      <p>Sklep: <strong class="dlg-ukryj-domena"></strong></p>
+      <div class="dialog-akcje">
+        <button value="anuluj" class="ghost" autofocus>Anuluj</button>
+        <button value="oferta" class="secondary">Tylko tę ofertę</button>
+        <button value="sklep" class="danger-solid">Cały sklep</button>
       </div>
     </form>
   </dialog>

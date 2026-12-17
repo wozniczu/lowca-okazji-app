@@ -127,8 +127,43 @@ function el(tag, props = {}, ...dzieci) {
 
 function opisWysylki(o) {
   if (o.wysylka == null) return 'nieznana';
+  if (o.wysylka_reczna) return `${zl(o.wysylka)} (Twoja korekta)`;
   if (o.wysylka === 0) return 'darmowa';
   return zl(o.wysylka);
+}
+
+// ------------------------------------------------------------ korekty (te same co w łowcy)
+
+const domena = (url) => {
+  try { return new URL(url.includes('://') ? url : `https://${url}`).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; }
+};
+
+function korekty() {
+  konfig.korekty ??= {};
+  konfig.korekty.wysylki ??= {};
+  konfig.korekty.ukryte ??= [];
+  return konfig.korekty;
+}
+
+const czyUkryta = (o) => {
+  const u = korekty().ukryte;
+  return u.includes(domena(o.url)) || u.includes(o.url);
+};
+
+// Przelicza ofertę ze stanu z bieżącymi korektami wysyłki (bez czekania na kolejne szukanie).
+function skoryguj(o) {
+  const w = korekty().wysylki[domena(o.url)];
+  const reczna = w && w.pln != null;
+  const wysylka = reczna ? w.pln : (o.wysylka_agenta !== undefined ? o.wysylka_agenta : o.wysylka);
+  const produkt = o.cena_produktu ?? o.cena;
+  return { ...o, wysylka, wysylka_reczna: reczna, cena: Math.round((produkt + (wysylka ?? 0)) * 100) / 100 };
+}
+
+async function kursNbp(waluta) {
+  if (waluta === 'PLN') return 1;
+  const r = await fetch(`https://api.nbp.pl/api/exchangerates/rates/a/${waluta.toLowerCase()}/?format=json`);
+  if (!r.ok) throw new Error(`NBP ${r.status}`);
+  return (await r.json()).rates[0].mid;
 }
 
 // Fallback light-dismiss dla przeglądarek bez <dialog closedby> (Safari).
@@ -261,6 +296,77 @@ function renderuj(run) {
   const produkty = konfig.produkty ?? [];
   $('#pusto').hidden = produkty.length > 0;
   for (const p of produkty) lista.append(kartaProduktu(p));
+  renderujKorekty();
+}
+
+function renderujKorekty() {
+  const k = korekty();
+  const ul = $('#lista-korekt');
+  ul.replaceChildren();
+  for (const [d, w] of Object.entries(k.wysylki)) {
+    const opis = `🚚 ${d}: wysyłka ${w.kwota} ${w.waluta ?? 'PLN'}${w.pln != null && w.waluta !== 'PLN' ? ` ≈ ${zl(w.pln)}` : ''}`;
+    ul.append(el('li', {}, el('span', { textContent: opis }),
+      el('button', { type: 'button', className: 'ghost', textContent: 'Edytuj', onclick: () => ustawWysylke(d) })));
+  }
+  for (const u of k.ukryte) {
+    ul.append(el('li', {}, el('span', { textContent: `🙈 ukryte: ${u}` }),
+      el('button', { type: 'button', className: 'ghost', textContent: 'Przywróć', onclick: (e) => akcja(e.currentTarget, 'Przywracam', async () => {
+        await zmienKonfig(`pokaż ${u}`, (kk) => {
+          const lista = kk.korekty?.ukryte ?? [];
+          const i = lista.indexOf(u);
+          if (i < 0) return false;
+          lista.splice(i, 1);
+        });
+        return `Przywrócono: ${u}`;
+      }) })));
+  }
+  $('#panel-korekt').hidden = !ul.children.length;
+}
+
+async function ustawWysylke(d) {
+  const dlg = $('#dlg-wysylka');
+  const f = $('form', dlg);
+  const obecna = korekty().wysylki[d];
+  $('.dlg-wysylka-domena', dlg).textContent = d;
+  f.kwota.value = obecna?.kwota ?? '';
+  f.waluta.value = obecna?.waluta ?? 'PLN';
+  $('.dlg-wysylka-usun', dlg).hidden = !obecna;
+  const wybor = await zapytaj(dlg);
+  if (wybor === 'usun') {
+    return akcja(null, 'Usuwam korektę', async () => {
+      await zmienKonfig(`usuń wysyłkę ${d}`, (k) => { if (!k.korekty?.wysylki?.[d]) return false; delete k.korekty.wysylki[d]; });
+      return `Usunięto korektę wysyłki dla ${d}.`;
+    });
+  }
+  if (wybor !== 'zapisz') return;
+  const kwota = Number(f.kwota.value);
+  const waluta = f.waluta.value;
+  akcja(null, 'Zapisuję koszt wysyłki', async () => {
+    let pln = null;
+    try { pln = Math.round(kwota * await kursNbp(waluta) * 100) / 100; } catch { /* łowca przeliczy przy następnym uruchomieniu */ }
+    await zmienKonfig(`wysyłka ${d}`, (k) => {
+      k.korekty ??= {}; k.korekty.wysylki ??= {}; k.korekty.ukryte ??= [];
+      k.korekty.wysylki[d] = { kwota, waluta, pln, data: new Date().toISOString().slice(0, 10) };
+    });
+    return `Wysyłka z ${d}: ${kwota} ${waluta}${pln != null && waluta !== 'PLN' ? ` ≈ ${zl(pln)}` : ''}. Doliczam ją do cen tego sklepu.`;
+  });
+}
+
+async function ukryj(o) {
+  const d = domena(o.url);
+  const dlg = $('#dlg-ukryj');
+  $('.dlg-ukryj-domena', dlg).textContent = d;
+  const wybor = await zapytaj(dlg);
+  if (wybor !== 'oferta' && wybor !== 'sklep') return;
+  const klucz = wybor === 'sklep' ? d : o.url;
+  akcja(null, 'Ukrywam', async () => {
+    await zmienKonfig(`ukryj ${klucz}`, (k) => {
+      k.korekty ??= {}; k.korekty.wysylki ??= {}; k.korekty.ukryte ??= [];
+      if (k.korekty.ukryte.includes(klucz)) return false;
+      k.korekty.ukryte.push(klucz);
+    });
+    return `Ukryto: ${klucz}. Nie będzie w liście ani w powiadomieniach.`;
+  });
 }
 
 function kartaProduktu(p) {
@@ -276,7 +382,8 @@ function kartaProduktu(p) {
   if (p.uzywane) meta.append(znacznik('też używane'));
   if (!aktywny) meta.append(znacznik('⏸ wstrzymany', 'pauza'));
 
-  const oferty = stan.aktualne?.[p.nazwa] ?? [];
+  const oferty = (stan.aktualne?.[p.nazwa] ?? [])
+    .filter((o) => !czyUkryta(o)).map(skoryguj).sort((a, b) => a.cena - b.cena);
   const najlepsza = oferty.find((o) => !o.podejrzana) ?? oferty[0];
   const link = $('.cena-link', karta);
   if (najlepsza) {
@@ -318,6 +425,10 @@ function kartaProduktu(p) {
       el('td', { className: 'uwagi' },
         o.podejrzana ? el('span', { className: 'podejrzana', textContent: `⚠️ ${o.powod_podejrzenia || 'podejrzana oferta'} ` }) : null,
         o.uwagi ?? ''),
+      el('td', { className: 'akcje-oferty' },
+        el('button', { type: 'button', className: 'ghost', textContent: '🚚 Wysyłka', title: `Ustaw znany koszt wysyłki z ${domena(o.url)}`, onclick: () => ustawWysylke(domena(o.url)) }),
+        ' ',
+        el('button', { type: 'button', className: 'ghost', textContent: '🙈 Ukryj', title: 'Ukryj tę ofertę albo cały sklep', onclick: () => ukryj(o) })),
     ));
   }
 
