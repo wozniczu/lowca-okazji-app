@@ -93,7 +93,7 @@
       <div class="status-szukania"></div>
       <details class="oferty">
         <summary>Oferty z ostatnich 7 dni</summary>
-        <div class="tabela-wrap">
+        <div class="tabela-wrap" tabindex="0" role="region" aria-label="Oferty">
           <table>
             <thead><tr><th scope="col">Cena</th><th scope="col">Wysyłka</th><th scope="col">Sklep</th><th scope="col">Stan / dostawa</th><th scope="col">Uwagi</th><th scope="col"><span class="sr-only">Akcje</span></th></tr></thead>
             <tbody></tbody>
@@ -197,6 +197,7 @@
     <form method="dialog" class="stack">
       <h1 id="dlg-ustawienia-tytul">Ustawienia</h1>
       <p>Repozytorium: <strong id="ust-repo"></strong></p>
+      <p>Darmowe modele (wybiera bot, tylko odczyt): <strong id="ust-modele"></strong></p>
       <p class="hint">Wylogowanie usuwa token z tej przeglądarki. Bot i wyszukiwanie działają dalej.</p>
       <div class="dialog-akcje">
         <button value="wyloguj" class="danger">Wyloguj</button>

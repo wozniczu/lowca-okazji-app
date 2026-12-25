@@ -66,9 +66,10 @@ class GitHub {
 class GitHubDemo {
   constructor() {
     const teraz = Date.now();
+    const przed = (min) => new Date(teraz - min * 60e3).toISOString();
     this.pliki = {
       'produkty.json': {
-        ustawienia: { co_ile_godzin: 4, model: 'opencode-go/deepseek-v4.1-flash', pokazuj_podejrzane: true },
+        ustawienia: { co_ile_godzin: 4, pokazuj_podejrzane: true },
         produkty: [
           { nazwa: 'MAKCU ESP32-S3', max_cena: null, uzywane: false, tylko_polska: false, aktywny: true },
           { nazwa: 'Sony WH-1000XM6', max_cena: 1150, uzywane: true, tylko_polska: true, aktywny: true },
@@ -76,16 +77,18 @@ class GitHubDemo {
         ],
       },
       'stan/stan.json': {
-        wersja_cen: 2,
-        ostatnie_szukanie: new Date(teraz - 75 * 60e3).toISOString(),
+        wersja_cen: 3,
+        ostatnie_szukanie: przed(75),
+        darmowe_modele: ['opencode-go/beam-contributor#max', 'opencode-go/iceman-contributor-free'],
         szukania: {
-          'MAKCU ESP32-S3': { data: new Date(teraz - 75 * 60e3).toISOString(), ok: true, ofert: 2, blad: null },
-          'Sony WH-1000XM6': { data: new Date(teraz - 75 * 60e3).toISOString(), ok: false, ofert: 0, blad: 'przekroczono limit czasu' },
+          'MAKCU ESP32-S3': { data: przed(75), ok: true, ofert: 3, blad: null },
+          'Sony WH-1000XM6': { data: przed(75), ok: false, ofert: 0, blad: 'przekroczono limit czasu' },
         },
         aktualne: {
           'MAKCU ESP32-S3': [
-            { url: 'https://esp32s.com/product/makcu', sklep: 'ESP32s.com', kraj: 'Chiny', stan: 'nowy', dostawa: 'wysyłka 1–2 dni', cena: 49.28, cena_produktu: 49.28, wysylka: null, waluta: 'USD', cena_oryginalna: 13.5, podejrzana: false, cena_potwierdzona: false, uwagi: 'Możliwe cło i VAT przy imporcie.' },
-            { url: 'https://kamami.pl/esp32/1206372-makcu', sklep: 'Kamami.pl', kraj: 'Polska', stan: 'nowy', dostawa: 'wysyłka 24h', cena: 122.59, cena_produktu: 113.69, wysylka: 8.9, waluta: 'PLN', podejrzana: false, uwagi: 'Automat GLS 8,90 zł.' },
+            { klucz: 'kamami.pl/esp32/1206372-makcu', url: 'https://kamami.pl/esp32/1206372-makcu', sklep: 'Kamami.pl', kraj: 'Polska', stan: 'nowy', dostawa: 'wysyłka 24h', cena: 122.59, cena_produktu: 113.69, wysylka: 8.9, waluta: 'PLN', podejrzana: false, cena_potwierdzona: true, nazwa_na_stronie: 'MAKCU – przełącznik DMA', uwagi: 'Automat GLS 8,90 zł.' },
+            { klucz: 'hexdma.com/hardware/makcu', url: 'https://hexdma.com/hardware/makcu/', sklep: 'HexDMA', kraj: 'Chiny', stan: 'nowy', dostawa: 'wysyłka 3–7 dni', cena: 171.06, cena_produktu: 171.06, wysylka: null, waluta: 'PLN', podejrzana: false, cena_potwierdzona: true, nazwa_na_stronie: 'MAKCU – przełącznik DMA', uwagi: '' },
+            { klucz: 'esp32s.com/product/makcu', url: 'https://esp32s.com/product/makcu', sklep: 'ESP32s.com', kraj: 'Chiny', stan: 'nowy', dostawa: 'wysyłka 1–2 dni', cena: 49.28, cena_produktu: 49.28, wysylka: null, waluta: 'USD', cena_oryginalna: 13.5, podejrzana: false, cena_potwierdzona: false, powod_niesprawdzenia: 'strona nie podaje ceny w danych', uwagi: 'Możliwe cło i VAT przy imporcie.' },
           ],
         },
       },
@@ -125,6 +128,13 @@ function el(tag, props = {}, ...dzieci) {
   return e;
 }
 
+// Komórka tabeli z etykietą; etykieta jest czytana na małym ekranie (układ w bloki).
+function komorka(etykieta, props, ...dzieci) {
+  const t = el('td', props, ...dzieci);
+  if (etykieta) t.dataset.label = etykieta;
+  return t;
+}
+
 function opisWysylki(o) {
   if (o.wysylka == null) return 'nieznana';
   if (o.wysylka_reczna) return `${zl(o.wysylka)} (Twoja korekta)`;
@@ -132,11 +142,48 @@ function opisWysylki(o) {
   return zl(o.wysylka);
 }
 
-// ------------------------------------------------------------ korekty (te same co w łowcy)
+// ------------------------------------------------------------ klucze ofert i korekty
 
+const toAliExpress = (host) => /(^|\.)aliexpress\.[a-z.]+$/.test(host);
+
+// Domena sklepu; każda subdomena AliExpress to aliexpress.com (jak w bocie).
 const domena = (url) => {
-  try { return new URL(url.includes('://') ? url : `https://${url}`).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; }
+  try {
+    const h = new URL(url.includes('://') ? url : `https://${url}`).hostname.toLowerCase().replace(/^www\./, '');
+    return toAliExpress(h) ? 'aliexpress.com' : h;
+  } catch { return ''; }
 };
+
+// Klucz oferty – ten sam wynik co klucz_oferty w bocie (adresy.py).
+const ALI_PRZESUNIECIE = 2251799813685248n;
+const SLEDZENIE = /^(utm_|gclid$|fbclid$)/;
+
+function kluczOferty(url) {
+  let u;
+  try { u = new URL(url.includes('://') ? url : `https://${url}`); } catch { return url; }
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  const sciezka = u.pathname;
+  let m;
+  if (toAliExpress(host) && (m = sciezka.match(/^\/(?:item|i)\/(\d+)\.html/i))) {
+    let id = BigInt(m[1]);
+    if (m[1].length === 16 && m[1].startsWith('3256')) id -= ALI_PRZESUNIECIE;
+    return `aliexpress:${id}`;
+  }
+  if (/(^|\.)ebay\./.test(host) && (m = sciezka.match(/\/itm\/(?:[^/]+\/)?(\d+)/))) {
+    const wariant = u.searchParams.get('var');
+    return `ebay:${m[1]}${wariant ? `:${wariant}` : ''}`;
+  }
+  if (/(^|\.)amazon\./.test(host) && (m = sciezka.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})/))) {
+    return `amazon:${host}:${m[1]}`;
+  }
+  if (/(^|\.)alibaba\./.test(host) && (m = sciezka.match(/[_-](\d{8,})\.html/i))) return `alibaba:${m[1]}`;
+  const zapytanie = u.search.replace(/^\?/, '').split('&')
+    .filter((p) => p && !SLEDZENIE.test(p.split('=')[0])).join('&');
+  return `${host}${sciezka.replace(/\/+$/, '')}${zapytanie ? `?${zapytanie}` : ''}`;
+}
+
+// Klucz istniejącego wpisu w korektach, który dotyczy tej samej oferty/sklepu.
+const kluczWpisu = (slownik, klucz) => Object.keys(slownik).find((x) => kluczOferty(x) === kluczOferty(klucz));
 
 function korekty() {
   konfig.korekty ??= {};
@@ -148,27 +195,46 @@ function korekty() {
 
 const czyUkryta = (o) => {
   const u = korekty().ukryte;
-  return u.includes(domena(o.url)) || u.includes(o.url);
+  const k = kluczOferty(o.url);
+  return u.includes(domena(o.url)) || u.some((x) => kluczOferty(x) === k);
 };
 
-// Przelicza ofertę ze stanu z bieżącymi korektami wysyłki (bez czekania na kolejne szukanie).
+// Cenę sprawdził kod na stronie sklepu (wersja 3 stanu) albo wpisał właściciel.
+const sprawdzona = (o) => o.cena_reczna || (stan.wersja_cen >= 3 && o.cena_potwierdzona === true);
+
+// Przelicza ofertę ze stanu z bieżącymi korektami (bez czekania na kolejne szukanie).
 function skoryguj(o) {
   const w = korekty().wysylki[domena(o.url)];
   const reczna = w && w.pln != null;
   const wysylka = reczna ? w.pln : (o.wysylka_agenta !== undefined ? o.wysylka_agenta : o.wysylka);
-  const c = korekty().ceny[o.url];
-  const cenaReczna = c != null && c.pln != null;
+  const kc = kluczWpisu(korekty().ceny, o.url);
+  const c = kc ? korekty().ceny[kc] : null;
+  const cenaReczna = c?.pln > 0;
   const produkt = cenaReczna ? c.pln : (o.cena_produktu_agenta ?? o.cena_produktu ?? o.cena);
   return { ...o, wysylka, wysylka_reczna: reczna, cena_reczna: cenaReczna, cena_produktu: produkt,
     cena: Math.round((produkt + (wysylka ?? 0)) * 100) / 100 };
 }
 
+// Kurs średni NBP do PLN: tabela A, potem B; tylko kurs z ostatnich 14 dni.
 async function kursNbp(waluta) {
   if (waluta === 'PLN') return 1;
-  const r = await fetch(`https://api.nbp.pl/api/exchangerates/rates/a/${waluta.toLowerCase()}/?format=json`);
-  if (!r.ok) throw new Error(`NBP ${r.status}`);
-  return (await r.json()).rates[0].mid;
+  for (const tabela of ['a', 'b']) {
+    try {
+      const r = await fetch(`https://api.nbp.pl/api/exchangerates/rates/${tabela}/${waluta.toLowerCase()}/?format=json`);
+      if (!r.ok) continue;
+      const k = (await r.json()).rates[0];
+      if (Date.now() - new Date(k.effectiveDate).getTime() <= 14 * 864e5) return k.mid;
+    } catch { /* spróbuj następnej tabeli */ }
+  }
+  throw new Error(`brak aktualnego kursu ${waluta}`);
 }
+
+// Kwota korekty; bez kursu bot przelicza ją sam przy następnym uruchomieniu.
+const opisKwoty = (w) => {
+  const waluta = w.waluta ?? 'PLN';
+  if (waluta === 'PLN') return `${w.kwota} PLN`;
+  return `${w.kwota} ${waluta}${w.pln != null ? ` ≈ ${zl(w.pln)}` : ' (przeliczę przy następnym uruchomieniu bota)'}`;
+};
 
 // Fallback light-dismiss dla przeglądarek bez <dialog closedby> (Safari).
 function lightDismissFallback() {
@@ -212,7 +278,8 @@ async function wczytaj() {
   try {
     const [k, s, run] = await Promise.all([
       gh.plik('produkty.json'),
-      gh.plik('stan/stan.json').catch(() => ({ dane: {} })),
+      // Pusty stan tylko gdy plik jeszcze nie istnieje; inne błędy idą do użytkownika.
+      gh.plik('stan/stan.json').catch((e) => { if (e.status === 404) return { dane: {} }; throw e; }),
       gh.ostatnieUruchomienie().catch(() => null),
     ]);
     konfig = k.dane;
@@ -229,15 +296,15 @@ async function wczytaj() {
 }
 
 // Zmienia produkty.json: pobiera świeżą wersję, nakłada zmianę, zapisuje (ponawia przy konflikcie z botem).
+// Gdy zmiana nic nie zmienia (zwraca false), rzuca błąd zamiast udawać sukces.
 async function zmienKonfig(opis, zmiana) {
   for (let proba = 0; proba < 3; proba++) {
     const { dane, sha } = await gh.plik('produkty.json');
-    const wynik = zmiana(dane);
-    if (wynik === false) return false;
+    if (zmiana(dane) === false) throw new Error('Nic nie zmieniono – odśwież dane');
     try {
       await gh.zapiszPlik('produkty.json', dane, sha, `aplikacja: ${opis}`);
       konfig = dane;
-      return true;
+      return;
     } catch (e) {
       if (e.status !== 409 && e.status !== 422) throw e;
     }
@@ -268,11 +335,11 @@ function renderuj(run) {
 
   $('#ostatnie-szukanie').textContent = kiedy(stan.ostatnie_szukanie);
   const nastepne = ust.wymus_szukanie || stan.wymus_szukanie
-    ? 'przy najbliższym uruchomieniu (do godziny)'
+    ? 'zwykle w ciągu 4–8 godzin'
     : stan.ostatnie_szukanie
       ? new Date(new Date(stan.ostatnie_szukanie).getTime() + co * 3600e3)
         .toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' })
-      : 'przy najbliższym uruchomieniu';
+      : 'zwykle w ciągu 4–8 godzin';
   $('#nastepne-szukanie').textContent = nastepne;
 
   const sel = $('#co-ile');
@@ -308,13 +375,11 @@ function renderujKorekty() {
   const ul = $('#lista-korekt');
   ul.replaceChildren();
   for (const [d, w] of Object.entries(k.wysylki)) {
-    const opis = `🚚 ${d}: wysyłka ${w.kwota} ${w.waluta ?? 'PLN'}${w.pln != null && w.waluta !== 'PLN' ? ` ≈ ${zl(w.pln)}` : ''}`;
-    ul.append(el('li', {}, el('span', { textContent: opis }),
+    ul.append(el('li', {}, el('span', { textContent: `🚚 ${d}: wysyłka ${opisKwoty(w)}` }),
       el('button', { type: 'button', className: 'ghost', textContent: 'Edytuj', onclick: () => ustawWysylke(d) })));
   }
   for (const [u, c] of Object.entries(k.ceny)) {
-    const opis = `✏️ cena ${c.kwota} ${c.waluta ?? 'PLN'}${c.pln != null && c.waluta !== 'PLN' ? ` ≈ ${zl(c.pln)}` : ''}: ${u}`;
-    ul.append(el('li', {}, el('span', { textContent: opis }),
+    ul.append(el('li', {}, el('span', { textContent: `✏️ cena ${opisKwoty(c)}: ${u}` }),
       el('button', { type: 'button', className: 'ghost', textContent: 'Edytuj', onclick: () => ustawKwote('cena', u) })));
   }
   for (const u of k.ukryte) {
@@ -322,7 +387,7 @@ function renderujKorekty() {
       el('button', { type: 'button', className: 'ghost', textContent: 'Przywróć', onclick: (e) => akcja(e.currentTarget, 'Przywracam', async () => {
         await zmienKonfig(`pokaż ${u}`, (kk) => {
           const lista = kk.korekty?.ukryte ?? [];
-          const i = lista.indexOf(u);
+          const i = lista.findIndex((x) => x === u || kluczOferty(x) === kluczOferty(u));
           if (i < 0) return false;
           lista.splice(i, 1);
         });
@@ -344,11 +409,14 @@ async function ustawKwote(typ, klucz, domyslnaWaluta = 'PLN') {
   const r = RODZAJE[typ];
   const dlg = $('#dlg-wysylka');
   const f = $('form', dlg);
-  const obecna = korekty()[r.pole][klucz];
+  const slownik = korekty()[r.pole];
+  const kl = kluczWpisu(slownik, klucz);
+  const obecna = kl ? slownik[kl] : null;
   $('#dlg-wysylka-tytul').textContent = r.tytul;
   $('.dlg-wysylka-etykieta', dlg).textContent = r.etykieta;
   $('.dlg-wysylka-domena', dlg).textContent = klucz;
   $('.hint', dlg).textContent = r.hint;
+  f.kwota.min = typ === 'cena' ? '0.01' : '0'; // 0 to darmowa wysyłka, ale nie cena produktu
   f.kwota.value = obecna?.kwota ?? '';
   f.waluta.value = obecna?.waluta ?? domyslnaWaluta;
   $('.dlg-wysylka-usun', dlg).hidden = !obecna;
@@ -356,8 +424,10 @@ async function ustawKwote(typ, klucz, domyslnaWaluta = 'PLN') {
   if (wybor === 'usun') {
     return akcja(null, 'Usuwam korektę', async () => {
       await zmienKonfig(`usuń korektę ${typ} ${klucz}`, (k) => {
-        if (!k.korekty?.[r.pole]?.[klucz]) return false;
-        delete k.korekty[r.pole][klucz];
+        const s = k.korekty?.[r.pole] ?? {};
+        const x = kluczWpisu(s, klucz);
+        if (!x) return false;
+        delete s[x];
       });
       return `Usunięto korektę dla ${klucz}.`;
     });
@@ -365,15 +435,16 @@ async function ustawKwote(typ, klucz, domyslnaWaluta = 'PLN') {
   if (wybor !== 'zapisz') return;
   const kwota = Number(f.kwota.value);
   const waluta = f.waluta.value;
-  akcja(null, 'Zapisuję', async () => {
+  await akcja(null, 'Zapisuję', async () => {
     let pln = null;
-    try { pln = Math.round(kwota * await kursNbp(waluta) * 100) / 100; } catch { /* łowca przeliczy przy następnym uruchomieniu */ }
+    try { pln = Math.round(kwota * await kursNbp(waluta) * 100) / 100; } catch { /* bez kursu bot przeliczy przy następnym uruchomieniu */ }
     await zmienKonfig(`${typ} ${klucz}`, (k) => {
       k.korekty ??= {};
-      k.korekty[r.pole] ??= {};
-      k.korekty[r.pole][klucz] = { kwota, waluta, pln, data: new Date().toISOString().slice(0, 10) };
+      const s = k.korekty[r.pole] ??= {};
+      for (const x of Object.keys(s)) if (kluczOferty(x) === kluczOferty(klucz)) delete s[x];
+      s[klucz] = { kwota, waluta, pln, data: new Date().toISOString().slice(0, 10) };
     });
-    const ile = `${kwota} ${waluta}${pln != null && waluta !== 'PLN' ? ` ≈ ${zl(pln)}` : ''}`;
+    const ile = opisKwoty({ kwota, waluta, pln });
     return typ === 'wysylka' ? `Wysyłka z ${klucz}: ${ile}. Doliczam ją do cen tego sklepu.` : `Cena oferty ustawiona na ${ile}.`;
   });
 }
@@ -389,11 +460,40 @@ async function ukryj(o) {
   akcja(null, 'Ukrywam', async () => {
     await zmienKonfig(`ukryj ${klucz}`, (k) => {
       k.korekty ??= {}; k.korekty.wysylki ??= {}; k.korekty.ukryte ??= [];
-      if (k.korekty.ukryte.includes(klucz)) return false;
+      if (k.korekty.ukryte.some((x) => x === klucz || kluczOferty(x) === kluczOferty(klucz))) return false;
       k.korekty.ukryte.push(klucz);
     });
     return `Ukryto: ${klucz}. Nie będzie w liście ani w powiadomieniach.`;
   });
+}
+
+// Sklep, kraj i wysyłka pod ceną w nagłówku karty.
+const opisSprzedawcy = (o) => `${o.sklep ?? ''}${o.kraj ? ` · ${o.kraj}` : ''} · ${o.wysylka == null ? 'bez wysyłki' : `wysyłka: ${opisWysylki(o)}`}`;
+
+function wierszOferty(o) {
+  const url = bezpiecznyUrl(o.url);
+  const sklep = url ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', textContent: o.sklep ?? url }) : (o.sklep ?? '');
+  const oryg = o.waluta && o.waluta !== 'PLN' && o.cena_oryginalna ? ` (${o.cena_oryginalna} ${o.waluta})` : '';
+  const pewna = sprawdzona(o);
+  const pewnosc = o.cena_reczna ? el('small', { className: 'reczna', textContent: ' Twoja cena' })
+    : !pewna ? el('small', { className: 'niepewna', textContent: o.powod_niesprawdzenia || 'cena nie sprawdzona na stronie' }) : null;
+  return el('tr', {},
+    komorka('Cena', { className: 'cena-kom' }, (pewna ? '' : '≈ ') + zl(o.cena) + oryg, pewnosc ? el('br') : null, pewnosc),
+    komorka('Wysyłka', { textContent: opisWysylki(o) }),
+    komorka('Sklep', {}, sklep, o.kraj ? ` · ${o.kraj}` : '',
+      o.nazwa_na_stronie ? el('br') : null,
+      o.nazwa_na_stronie ? el('small', { className: 'niepewna', textContent: o.nazwa_na_stronie }) : null),
+    komorka('Stan / dostawa', { textContent: [o.stan, o.dostawa].filter(Boolean).join(' · ') }),
+    komorka('Uwagi', { className: 'uwagi' },
+      o.podejrzana ? el('span', { className: 'podejrzana', textContent: `⚠️ ${o.powod_podejrzenia || 'podejrzana oferta'} ` }) : null,
+      o.uwagi ?? '',
+      o.modele?.length ? el('small', { className: 'niepewna', textContent: ` · 🤖 ${o.modele.join(', ')}`, title: 'Modele, które znalazły tę ofertę' }) : null),
+    komorka('', { className: 'akcje-oferty' },
+      el('button', { type: 'button', className: 'ghost', textContent: '✏️ Cena', title: 'Wpisz prawdziwą cenę tej oferty', onclick: () => ustawKwote('cena', o.url) }),
+      ' ',
+      el('button', { type: 'button', className: 'ghost', textContent: '🚚 Wysyłka', title: `Ustaw znany koszt wysyłki z ${domena(o.url)}`, onclick: () => ustawWysylke(domena(o.url)) }),
+      ' ',
+      el('button', { type: 'button', className: 'ghost', textContent: '🙈 Ukryj', title: 'Ukryj tę ofertę albo cały sklep', onclick: () => ukryj(o) })));
 }
 
 function kartaProduktu(p) {
@@ -409,20 +509,24 @@ function kartaProduktu(p) {
   if (p.uzywane) meta.append(znacznik('też używane'));
   if (!aktywny) meta.append(znacznik('⏸ wstrzymany', 'pauza'));
 
+  // Najpierw sprawdzone (najtańsze), potem niesprawdzone; podejrzane za normalnymi.
   const oferty = (stan.aktualne?.[p.nazwa] ?? [])
-    .filter((o) => !czyUkryta(o)).map(skoryguj).sort((a, b) => a.cena - b.cena);
-  const najlepsza = oferty.find((o) => !o.podejrzana) ?? oferty[0];
+    .filter((o) => !czyUkryta(o)).map(skoryguj)
+    .sort((a, b) => (!sprawdzona(a) - !sprawdzona(b)) || ((a.podejrzana === true) - (b.podejrzana === true)) || a.cena - b.cena);
+  const sprawdzone = oferty.filter(sprawdzona);
+  const niesprawdzone = oferty.filter((o) => !sprawdzona(o));
+  const najlepsza = sprawdzone.find((o) => !o.podejrzana);
+
   const link = $('.cena-link', karta);
   if (najlepsza) {
-    $('.cena', karta).textContent = (najlepsza.cena_potwierdzona === false && !najlepsza.cena_reczna ? '≈ ' : '') + zl(najlepsza.cena);
+    $('.cena', karta).textContent = zl(najlepsza.cena);
     const url = bezpiecznyUrl(najlepsza.url);
     if (url) link.href = url;
-    $('.cena-opis', karta).textContent =
-      `${najlepsza.sklep ?? ''}${najlepsza.kraj ? ` · ${najlepsza.kraj}` : ''} · wysyłka: ${opisWysylki(najlepsza)}`;
+    $('.cena-opis', karta).textContent = opisSprzedawcy(najlepsza);
     if (p.max_cena && najlepsza.cena <= p.max_cena) $('.cena', karta).textContent += ' 🔥';
   } else {
     $('.cena', karta).textContent = '—';
-    $('.cena-opis', karta).textContent = stan.szukania?.[p.nazwa] ? 'brak ofert' : 'jeszcze nie szukano';
+    $('.cena-opis', karta).textContent = 'brak sprawdzonych ofert';
   }
 
   const sz = stan.szukania?.[p.nazwa];
@@ -442,31 +546,12 @@ function kartaProduktu(p) {
   }
 
   const tbody = $('tbody', karta);
-  if (!oferty.length) {
-    $('.oferty', karta).hidden = true;
-  }
-  for (const o of oferty) {
-    const url = bezpiecznyUrl(o.url);
-    const sklep = url ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', textContent: o.sklep ?? url }) : (o.sklep ?? '');
-    const oryg = o.waluta && o.waluta !== 'PLN' && o.cena_oryginalna ? ` (${o.cena_oryginalna} ${o.waluta})` : '';
-    const pewnosc = o.cena_reczna ? el('small', { className: 'reczna', textContent: ' Twoja cena' })
-      : o.cena_potwierdzona === false ? el('small', { className: 'niepewna', textContent: ' niepotwierdzona', title: 'Agent nie odczytał ceny ze strony oferty (np. AliExpress blokuje automaty) – cena z wyników wyszukiwania. Sprawdź i popraw „✏️ Cena”.' }) : null;
-    tbody.append(el('tr', {},
-      el('td', { className: 'cena-kom' }, (o.cena_potwierdzona === false && !o.cena_reczna ? '≈ ' : '') + zl(o.cena) + oryg, pewnosc),
-      el('td', { textContent: opisWysylki(o) }),
-      el('td', {}, sklep, o.kraj ? ` · ${o.kraj}` : ''),
-      el('td', { textContent: [o.stan, o.dostawa].filter(Boolean).join(' · ') }),
-      el('td', { className: 'uwagi' },
-        o.podejrzana ? el('span', { className: 'podejrzana', textContent: `⚠️ ${o.powod_podejrzenia || 'podejrzana oferta'} ` }) : null,
-        o.uwagi ?? '',
-        o.modele?.length ? el('small', { className: 'niepewna', textContent: ` · 🤖 ${o.modele.join(', ')}`, title: 'Modele, które znalazły tę ofertę' }) : null),
-      el('td', { className: 'akcje-oferty' },
-        el('button', { type: 'button', className: 'ghost', textContent: '✏️ Cena', title: 'Wpisz prawdziwą cenę tej oferty', onclick: () => ustawKwote('cena', o.url) }),
-        ' ',
-        el('button', { type: 'button', className: 'ghost', textContent: '🚚 Wysyłka', title: `Ustaw znany koszt wysyłki z ${domena(o.url)}`, onclick: () => ustawWysylke(domena(o.url)) }),
-        ' ',
-        el('button', { type: 'button', className: 'ghost', textContent: '🙈 Ukryj', title: 'Ukryj tę ofertę albo cały sklep', onclick: () => ukryj(o) })),
-    ));
+  if (!oferty.length) $('.oferty', karta).hidden = true;
+  for (const o of sprawdzone) tbody.append(wierszOferty(o));
+  if (niesprawdzone.length) {
+    tbody.append(el('tr', { className: 'grupa' },
+      el('td', { colSpan: 6, textContent: 'Niesprawdzone – cenę podało AI, sprawdź na stronie' })));
+    for (const o of niesprawdzone) tbody.append(wierszOferty(o));
   }
 
   const btnSzukaj = $('.akcja-szukaj', karta);
@@ -475,7 +560,7 @@ function kartaProduktu(p) {
   btnSzukaj.addEventListener('click', () => akcja(btnSzukaj, `Uruchamiam szukanie „${p.nazwa}”`, async () => {
     await gh.uruchomSzukanie(p.nazwa);
     setTimeout(() => wczytaj(), 5000);
-    return `Szukam „${p.nazwa}” na GitHubie – wyniki za kilka minut.`;
+    return `Szukam „${p.nazwa}” na GitHubie – wyniki zwykle w ciągu kilku minut.`;
   }));
 
   const btnPauza = $('.akcja-pauza', karta);
@@ -534,15 +619,14 @@ async function dodajProdukt() {
   if (!nazwa) return;
   const cena = f.cena.value ? Number(f.cena.value) : null;
   akcja($('#btn-dodaj'), 'Dodaję', async () => {
-    const dodano = await zmienKonfig(`dodaj ${nazwa}`, (k) => {
-      if (k.produkty.some((y) => y.nazwa.toLowerCase() === nazwa.toLowerCase())) return false;
+    await zmienKonfig(`dodaj ${nazwa}`, (k) => {
+      if (k.produkty.some((y) => y.nazwa.toLowerCase() === nazwa.toLowerCase())) throw new Error(`„${nazwa}” już jest na liście.`);
       k.produkty.push({
         nazwa, max_cena: cena, uzywane: f.uzywane.checked, tylko_polska: f.tylko_polska.checked, aktywny: true,
       });
       k.ustawienia.do_szukania = [...new Set([...(k.ustawienia.do_szukania ?? []), nazwa])];
     });
-    if (!dodano) throw new Error(`„${nazwa}” już jest na liście.`);
-    return `Dodano: ${nazwa}. Szukam go przy najbliższym uruchomieniu (do godziny) – albo kliknij „🔎 Szukaj” na jego karcie.`;
+    return `Dodano: ${nazwa}. Wyniki zwykle w ciągu 4–8 godzin – albo kliknij „🔎 Szukaj” na jego karcie.`;
   });
 }
 
@@ -602,6 +686,7 @@ function start() {
   $('#btn-ustawienia').addEventListener('click', async () => {
     const d = $('#dlg-ustawienia');
     $('#ust-repo').textContent = gh?.repo ?? '—';
+    $('#ust-modele').textContent = (stan?.darmowe_modele ?? []).join(', ') || 'brak';
     if (await zapytaj(d) === 'wyloguj') {
       localStorage.removeItem(KLUCZ_TOKEN);
       gh = null;
